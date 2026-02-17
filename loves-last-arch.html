@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Love's Last Arch</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&display=swap');
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: #0a0a12;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Cormorant Garamond', serif;
+            overflow: hidden;
+        }
+        
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 500px;
+            border: 1px solid rgba(100, 150, 200, 0.3);
+            border-radius: 4px;
+            overflow: hidden;
+            box-shadow: 0 0 60px rgba(100, 150, 200, 0.15);
+        }
+        
+        canvas {
+            display: block;
+            background: linear-gradient(180deg, #0d1117 0%, #1a2332 50%, #0d1520 100%);
+        }
+        
+        #ui {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+        
+        #title-screen, #end-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 10, 18, 0.95);
+            z-index: 10;
+            transition: opacity 1s ease;
+        }
+        
+        #title-screen h1 {
+            font-size: 48px;
+            color: #e8f0ff;
+            text-shadow: 0 0 30px rgba(150, 180, 220, 0.5);
+            margin-bottom: 10px;
+            letter-spacing: 4px;
+        }
+        
+        #title-screen .subtitle {
+            font-size: 18px;
+            color: rgba(180, 200, 230, 0.7);
+            margin-bottom: 40px;
+            font-style: italic;
+        }
+        
+        #title-screen .instruction {
+            font-size: 16px;
+            color: rgba(150, 180, 220, 0.6);
+            animation: pulse 2s ease-in-out infinite;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; }
+            50% { opacity: 1; }
+        }
+        
+        #end-screen {
+            display: none;
+            background: radial-gradient(ellipse at center, rgba(200, 180, 255, 0.1) 0%, rgba(10, 10, 18, 0.98) 100%);
+        }
+        
+        #end-screen h1 {
+            font-size: 42px;
+            color: #ffe8f0;
+            text-shadow: 0 0 40px rgba(255, 180, 200, 0.6);
+            margin-bottom: 20px;
+        }
+        
+        #end-screen p {
+            font-size: 18px;
+            color: rgba(200, 180, 220, 0.8);
+            max-width: 500px;
+            text-align: center;
+            line-height: 1.6;
+        }
+        
+        #stats {
+            display: flex;
+            gap: 20px;
+            color: rgba(150, 180, 220, 0.7);
+            font-size: 14px;
+        }
+        
+        .stat {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        
+        .stat-icon {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: rgba(150, 200, 255, 0.6);
+        }
+        
+        #message {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(200, 220, 255, 0.9);
+            font-size: 16px;
+            text-align: center;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            text-shadow: 0 0 10px rgba(100, 150, 200, 0.5);
+        }
+        
+        #message.visible {
+            opacity: 1;
+        }
+        
+        .hidden {
+            opacity: 0;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="game" width="800" height="500"></canvas>
+        <div id="ui">
+            <div id="stats">
+                <div class="stat"><div class="stat-icon"></div><span id="loop-count">Loop: 1</span></div>
+                <div class="stat"><div class="stat-icon" style="background: rgba(255, 180, 200, 0.6)"></div><span id="fragments">Fragments: 0/3</span></div>
+            </div>
+            <div id="message"></div>
+        </div>
+        <div id="title-screen">
+            <h1>Love's Last Arch</h1>
+            <div class="subtitle">A Valentine's Day Memory</div>
+            <div class="instruction">Press SPACE or TAP to begin</div>
+        </div>
+        <div id="end-screen">
+            <h1>Reunited</h1>
+            <p>Through countless loops, you finally changed fate. The arch may have fallen, but love... love finds a way.</p>
+            <div class="instruction" style="margin-top: 30px">Press SPACE to remember again</div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        const titleScreen = document.getElementById('title-screen');
+        const endScreen = document.getElementById('end-screen');
+        const messageEl = document.getElementById('message');
+        const loopCountEl = document.getElementById('loop-count');
+        const fragmentsEl = document.getElementById('fragments');
+        
+        // Game state
+        let gameState = 'title'; // title, playing, end
+        let loop = 1;
+        let fragments = 0;
+        let collectedFragments = [];
+        
+        // Particles
+        let particles = [];
+        
+        // Player (ghost)
+        const player = {
+            x: 80,
+            y: 350,
+            vx: 0,
+            vy: 0,
+            width: 20,
+            height: 30,
+            onGround: false,
+            facing: 1,
+            trail: []
+        };
+        
+        // Level data
+        const platforms = [
+            // Ground
+            { x: 0, y: 420, w: 800, h: 80, type: 'ground' },
+            // Left steps
+            { x: 150, y: 360, w: 60, h: 15, type: 'platform' },
+            { x: 60, y: 290, w: 80, h: 15, type: 'platform' },
+            // Middle floating
+            { x: 250, y: 250, w: 100, h: 15, type: 'platform' },
+            { x: 400, y: 320, w: 80, h: 15, type: 'platform' },
+            { x: 520, y: 260, w: 70, h: 15, type: 'platform' },
+            // Right side
+            { x: 650, y: 340, w: 100, h: 15, type: 'platform' },
+            { x: 700, y: 250, w: 80, h: 15, type: 'platform' },
+        ];
+        
+        // Interactive elements that change each loop
+        let interactables = [];
+        
+        // Puzzle states - what player has changed
+        let puzzleStates = {
+            movedBox: false,
+            litLantern: false,
+            movedRock: false
+        };
+        
+        // Goal (the other ghost to rescue)
+        const goal = {
+            x: 720,
+            y: 180,
+            width: 20,
+            height: 30,
+            reached: false
+        };
+        
+        // Physics
+        const gravity = 0.5;
+        const jumpForce = -10;
+        const moveSpeed = 4;
+        
+        // Input
+        const keys = {};
+        
+        // Generate interactables based on current puzzle states
+        function generateInteractables() {
+            interactables = [
+                // Movable box (puzzle 1)
+                {
+                    x: 300, y: 385, w: 30, h: 35,
+                    type: 'box',
+                    movable: true,
+                    moved: puzzleStates.movedBox,
+                    targetX: 180,
+                    targetY: 385,
+                    hint: 'A heavy box...'
+                },
+                // Lantern (puzzle 2)
+                {
+                    x: 100, y: 250, w: 15, h: 25,
+                    type: 'lantern',
+                    lit: puzzleStates.litLantern,
+                    hint: 'An extinguished lantern'
+                },
+                // Loose rock (puzzle 3)
+                {
+                    x: 450, y: 405, w: 25, h: 15,
+                    type: 'rock',
+                    moved: puzzleStates.movedRock,
+                    targetX: 500,
+                    hint: 'A loose stone'
+                },
+                // Memory fragment 1 - behind the box
+                {
+                    x: 170, y: 345, w: 15, h: 15,
+                    type: 'fragment',
+                    id: 1,
+                    collected: collectedFragments.includes(1) || (puzzleStates.movedBox && !collectedFragments.includes(1) && fragments > 0)
+                },
+                // Memory fragment 2 - near lantern
+                {
+                    x: 85, y: 215, w: 15, h: 15,
+                    type: 'fragment',
+                    id: 2,
+                    collected: collectedFragments.includes(2) || (puzzleStates.litLantern && !collectedFragments.includes(2) && fragments > 1)
+                },
+                // Memory fragment 3 - behind rock
+                {
+                    x: 515, y: 385, w: 15, h: 15,
+                    type: 'fragment',
+                    id: 3,
+                    collected: collectedFragments.includes(3) || (puzzleStates.movedRock && !collectedFragments.includes(3) && fragments > 2)
+                }
+            ];
+        }
+        
+        function resetLevel() {
+            player.x = 80;
+            player.y = 350;
+            player.vx = 0;
+            player.vy = 0;
+            player.trail = [];
+            goal.reached = false;
+            particles = [];
+            generateInteractables();
+        }
+        
+        function showMessage(text, duration = 2000) {
+            messageEl.textContent = text;
+            messageEl.classList.add('visible');
+            setTimeout(() => messageEl.classList.remove('visible'), duration);
+        }
+        
+        function spawnParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4 - 2,
+                    life: 1,
+                    color,
+                    size: Math.random() * 3 + 1
+                });
+            }
+        }
+        
+        function updateParticles() {
+            particles = particles.filter(p => {
+                p.x += p.vx;
+                p.y += p.vy;
+                p.vy += 0.1;
+                p.life -= 0.02;
+                return p.life > 0;
+            });
+        }
+        
+        function drawParticles() {
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+        }
+        
+        // Collision detection
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.w &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.h &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+        
+        function update() {
+            if (gameState !== 'playing') return;
+            
+            // Player movement
+            if (keys['ArrowLeft'] || keys['KeyA']) {
+                player.vx = -moveSpeed;
+                player.facing = -1;
+            } else if (keys['ArrowRight'] || keys['KeyD']) {
+                player.vx = moveSpeed;
+                player.facing = 1;
+            } else {
+                player.vx *= 0.8;
+            }
+            
+            // Jump
+            if ((keys['Space'] || keys['ArrowUp'] || keys['KeyW']) && player.onGround) {
+                player.vy = jumpForce;
+                player.onGround = false;
+                spawnParticles(player.x + player.width/2, player.y + player.height, 'rgba(150, 200, 255, 0.6)', 8);
+            }
+            
+            // Gravity
+            player.vy += gravity;
+            
+            // Apply velocity
+            player.x += player.vx;
+            player.y += player.vy;
+            
+            // Trail effect
+            if (Math.abs(player.vx) > 0.5 || Math.abs(player.vy) > 0.5) {
+                player.trail.push({ x: player.x + player.width/2, y: player.y + player.height/2, life: 1 });
+                if (player.trail.length > 8) player.trail.shift();
+            }
+            player.trail = player.trail.filter(t => {
+                t.life -= 0.1;
+                return t.life > 0;
+            });
+            
+            // Platform collision
+            player.onGround = false;
+            platforms.forEach(plat => {
+                if (checkCollision(player, { x: plat.x, y: plat.y, width: plat.w, height: plat.h })) {
+                    // Landing on top
+                    if (player.vy > 0 && player.y + player.height - player.vy <= plat.y + 5) {
+                        player.y = plat.y - player.height;
+                        player.vy = 0;
+                        player.onGround = true;
+                    }
+                }
+            });
+            
+            // Interactable collision
+            interactables.forEach(obj => {
+                if (obj.type === 'fragment' && !obj.collected) {
+                    if (checkCollision(player, { x: obj.x, y: obj.y, width: obj.w, height: obj.h })) {
+                        obj.collected = true;
+                        if (!collectedFragments.includes(obj.id)) {
+                            collectedFragments.push(obj.id);
+                            fragments++;
+                            spawnParticles(obj.x + obj.w/2, obj.y + obj.h/2, 'rgba(255, 200, 220, 0.8)', 15);
+                            showMessage('Memory fragment recovered!', 1500);
+                            fragmentsEl.textContent = `Fragments: ${fragments}/3`;
+                        }
+                    }
+                }
+                
+                if (obj.type === 'box' && obj.moved && !puzzleStates.movedBox && fragments > 0) {
+                    puzzleStates.movedBox = true;
+                    showMessage('The box slides into place...', 2000);
+                }
+                
+                if (obj.type === 'lantern' && obj.lit && !puzzleStates.litLantern && fragments > 1) {
+                    puzzleStates.litLantern = true;
+                    showMessage('The lantern flickers to life!', 2000);
+                }
+                
+                if (obj.type === 'rock' && obj.moved && !puzzleStates.movedRock && fragments > 2) {
+                    puzzleStates.movedRock = true;
+                    showMessage('The rock rolls aside...', 2000);
+                }
+            });
+            
+            // Update movable objects based on state
+            interactables.forEach(obj => {
+                if (obj.type === 'box' && puzzleStates.movedBox) {
+                    obj.x = obj.targetX;
+                    obj.y = obj.targetY;
+                }
+                if (obj.type === 'rock' && puzzleStates.movedRock) {
+                    obj.x = obj.targetX;
+                }
+            });
+            
+            // Goal collision
+            if (checkCollision(player, { x: goal.x, y: goal.y, width: goal.width, height: goal.height })) {
+                if (fragments >= 3) {
+                    goal.reached = true;
+                    gameState = 'end';
+                    endScreen.style.display = 'flex';
+                    spawnParticles(goal.x + goal.width/2, goal.y + goal.height/2, 'rgba(255, 220, 240, 0.9)', 30);
+                } else {
+                    showMessage('You need all 3 memory fragments to reunite...', 2000);
+                }
+            }
+            
+            // Fall death - loop
+            if (player.y > 550) {
+                loop++;
+                loopCountEl.textContent = `Loop: ${loop}`;
+                spawnParticles(player.x, 500, 'rgba(150, 180, 220, 0.5)', 20);
+                showMessage('Time loops back... your memories persist', 2500);
+                resetLevel();
+            }
+            
+            // Bounds
+            if (player.x < 0) player.x = 0;
+            if (player.x > 800 - player.width) player.x = 800 - player.width;
+            
+            updateParticles();
+        }
+        
+        function draw() {
+            // Clear
+            ctx.fillStyle = '#0a0a12';
+            ctx.fillRect(0, 0, 800, 500);
+            
+            // Background gradient
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, 500);
+            bgGrad.addColorStop(0, '#0d1117');
+            bgGrad.addColorStop(0.5, '#1a2332');
+            bgGrad.addColorStop(1, '#0d1520');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, 800, 500);
+            
+            // Stars
+            ctx.fillStyle = 'rgba(200, 220, 255, 0.3)';
+            for (let i = 0; i < 50; i++) {
+                const x = (i * 73 + loop * 0.5) % 800;
+                const y = (i * 37) % 300;
+                const size = (Math.sin(i) + 1) * 0.5 + 0.5;
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            
+            // Moon
+            ctx.fillStyle = 'rgba(220, 230, 255, 0.15)';
+            ctx.beginPath();
+            ctx.arc(650, 80, 40, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Platforms
+            platforms.forEach(plat => {
+                const grad = ctx.createLinearGradient(plat.x, plat.y, plat.x, plat.y + plat.h);
+                grad.addColorStop(0, 'rgba(60, 80, 110, 0.6)');
+                grad.addColorStop(1, 'rgba(40, 50, 70, 0.4)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+                
+                // Edge glow
+                ctx.strokeStyle = 'rgba(100, 150, 200, 0.3)';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(plat.x, plat.y, plat.w, plat.h);
+            });
+            
+            // Interactables
+            interactables.forEach(obj => {
+                if (obj.type === 'box') {
+                    ctx.fillStyle = puzzleStates.movedBox ? 'rgba(80, 100, 130, 0.8)' : 'rgba(70, 90, 120, 0.7)';
+                    ctx.fillRect(obj.x, obj.y, obj.w, obj.h);
+                    ctx.strokeStyle = 'rgba(120, 160, 200, 0.4)';
+                    ctx.strokeRect(obj.x, obj.y, obj.w, obj.h);
+                }
+                if (obj.type === 'lantern') {
+                    const glow = puzzleStates.litLantern ? 0.8 : 0.2;
+                    ctx.fillStyle = puzzleStates.litLantern ? 'rgba(255, 200, 100, ' + glow + ')' : 'rgba(100, 120, 150, ' + glow + ')';
+                    ctx.beginPath();
+                    ctx.arc(obj.x + obj.w/2, obj.y + 5, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.fillStyle = 'rgba(60, 70, 90, 0.8)';
+                    ctx.fillRect(obj.x + 2, obj.y + 10, obj.w - 4, obj.h - 10);
+                }
+                if (obj.type === 'rock') {
+                    ctx.fillStyle = 'rgba(70, 80, 100, 0.7)';
+                    ctx.beginPath();
+                    ctx.ellipse(obj.x + obj.w/2, obj.y + obj.h/2, obj.w/2, obj.h/2, 0, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                if (obj.type === 'fragment' && !obj.collected) {
+                    const pulse = Math.sin(Date.now() / 200) * 0.3 + 0.7;
+                    ctx.fillStyle = `rgba(255, 180, 200, ${pulse})`;
+                    ctx.beginPath();
+                    ctx.arc(obj.x + obj.w/2, obj.y + obj.h/2, 8, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.shadowColor = 'rgba(255, 150, 180, 0.8)';
+                    ctx.shadowBlur = 15;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+            });
+            
+            // Goal (other ghost)
+            const goalPulse = Math.sin(Date.now() / 300) * 0.2 + 0.8;
+            ctx.fillStyle = `rgba(255, 200, 220, ${goalPulse})`;
+            ctx.beginPath();
+            ctx.ellipse(goal.x + goal.width/2, goal.y + goal.height - 5, 12, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+            // Ghost body
+            ctx.beginPath();
+            ctx.arc(goal.x + goal.width/2, goal.y + 15, 12, Math.PI, 0);
+            ctx.lineTo(goal.x + goal.width, goal.y + 25);
+            ctx.lineTo(goal.x + goal.width - 4, goal.y + 20);
+            ctx.lineTo(goal.x + goal.width/2, goal.y + 28);
+            ctx.lineTo(goal.x + 4, goal.y + 20);
+            ctx.lineTo(goal.x, goal.y + 25);
+            ctx.closePath();
+            ctx.fill();
+            // Eyes
+            ctx.fillStyle = 'rgba(30, 40, 60, 0.8)';
+            ctx.beginPath();
+            ctx.arc(goal.x + 7, goal.y + 12, 2, 0, Math.PI * 2);
+            ctx.arc(goal.x + 13, goal.y + 12, 2, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Player trail
+            player.trail.forEach(t => {
+                ctx.fillStyle = `rgba(150, 200, 255, ${t.life * 0.3})`;
+                ctx.beginPath();
+                ctx.arc(t.x, t.y, 5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            
+            // Player (ghost)
+            ctx.fillStyle = 'rgba(150, 200, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width/2, player.y + 15, 12, Math.PI, 0);
+            ctx.lineTo(player.x + player.width, player.y + 25);
+            ctx.lineTo(player.x + player.width - 4, player.y + 20);
+            ctx.lineTo(player.x + player.width/2, player.y + 28);
+            ctx.lineTo(player.x + 4, player.y + 20);
+            ctx.lineTo(player.x, player.y + 25);
+            ctx.closePath();
+            ctx.fill();
+            // Eyes
+            ctx.fillStyle = 'rgba(20, 30, 50, 0.9)';
+            const eyeOffset = player.facing * 2;
+            ctx.beginPath();
+            ctx.arc(player.x + 7 + eyeOffset, player.y + 12, 2.5, 0, Math.PI * 2);
+            ctx.arc(player.x + 13 + eyeOffset, player.y + 12, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Particles
+            drawParticles();
+            
+            // Arch ruins in background
+            ctx.strokeStyle = 'rgba(80, 100, 130, 0.3)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(600, 450, 80, Math.PI, Math.PI * 1.5);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(700, 450, 60, Math.PI * 1.3, Math.PI * 1.7);
+            ctx.stroke();
+        }
+        
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Input handlers
+        document.addEventListener('keydown', e => {
+            keys[e.code] = true;
+            
+            if (gameState === 'title' && (e.code === 'Space')) {
+                gameState = 'playing';
+                titleScreen.classList.add('hidden');
+                resetLevel();
+                showMessage('Find your beloved through the time loop...', 3000);
+            }
+            
+            if (gameState === 'end' && (e.code === 'Space')) {
+                // Reset everything for replay
+                loop = 1;
+                fragments = 0;
+                collectedFragments = [];
+                puzzleStates = { movedBox: false, litLantern: false, movedRock: false };
+                loopCountEl.textContent = 'Loop: 1';
+                fragmentsEl.textContent = 'Fragments: 0/3';
+                endScreen.style.display = 'none';
+                gameState = 'title';
+                titleScreen.classList.remove('hidden');
+            }
+        });
+        
+        document.addEventListener('keyup', e => {
+            keys[e.code] = false;
+        });
+        
+        // Touch support
+        canvas.addEventListener('touchstart', e => {
+            e.preventDefault();
+            if (gameState === 'title') {
+                gameState = 'playing';
+                titleScreen.classList.add('hidden');
+                resetLevel();
+                showMessage('Find your beloved through the time loop...', 3000);
+            }
+            
+            const touch = e.touches[0];
+            const rect = canvas.getBoundingClientRect();
+            const x = touch.clientX - rect.left;
+            
+            if (x < 400) {
+                keys['ArrowLeft'] = true;
+            } else {
+                keys['ArrowRight'] = true;
+            }
+            
+            if (player.onGround && gameState === 'playing') {
+                keys['Space'] = true;
+            }
+        });
+        
+        canvas.addEventListener('touchend', e => {
+            e.preventDefault();
+            keys['ArrowLeft'] = false;
+            keys['ArrowRight'] = false;
+            keys['Space'] = false;
+        });
+        
+        // Initialize
+        generateInteractables();
+        gameLoop();
+    </script>
+</body>
+</html>
